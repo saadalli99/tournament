@@ -1609,7 +1609,7 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
       setAllUsers(prev =>
         prev.map(u =>
           target.registered_players.includes(u.id)
-            ? { ...u, wallet_balance: u.wallet_balance + target.entry_fee }
+            ? { ...u, wallet_balance: Number(u.wallet_balance ?? 0) + Number(target.entry_fee ?? 0) }
             : u
         )
       );
@@ -1652,7 +1652,11 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
     // If rejected, refund the diamonds/uc cost back to the user
     if (status === 'REJECTED' && order.status === 'PENDING') {
       setAllUsers(prev =>
-        prev.map(u => (u.id === order.user_id ? { ...u, wallet_balance: u.wallet_balance + order.amount_cost } : u))
+        prev.map(u =>
+          u.id === order.user_id
+            ? { ...u, wallet_balance: Number(u.wallet_balance ?? 0) + Number(order.amount_cost ?? 0) }
+            : u
+        )
       );
 
       if (isFirebaseConfigured) {

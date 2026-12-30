@@ -220,7 +220,7 @@ export const TopUpStore: React.FC<TopUpStoreProps> = ({ onOpenCashier, onOpenAut
                 ) : (
                   <button
                     onClick={() => handleInitiateBuy(item)}
-                    className="w-full py-2.5 px-4 rounded bg-[#E50914] hover:bg-[#B81D24] text-white text-xs font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-2 shadow-lg shadow-[#E50914]/20 active:scale-98"
+                    className="w-full py-2.5 px-4 rounded bg-[#E50914] hover:bg-[#B81D24] text-white text-xs font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-2 shadow-lg shadow-[#E50914]/20 active:scale-[0.98]"
                   >
                     <ShoppingBag className="w-3.5 h-3.5" />
                     <span>Purchase with Wallet</span>

@@ -103,8 +103,8 @@ export const CashierModal: React.FC<CashierModalProps> = ({
   // Sync defaults when currentUser changes
   React.useEffect(() => {
     if (currentUser) {
-      if (!accountTitle) setAccountTitle(currentUser.full_name);
-      if (!accountNumber) setAccountNumber(currentUser.phone);
+      if (!accountTitle && currentUser.full_name) setAccountTitle(currentUser.full_name);
+      if (!accountNumber && currentUser.phone) setAccountNumber(currentUser.phone);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser]);
@@ -116,7 +116,9 @@ export const CashierModal: React.FC<CashierModalProps> = ({
   if (!isOpen) return null;
 
   const handleCopyNumber = (num: string, label: string) => {
-    navigator.clipboard.writeText(num);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(num).catch(() => {});
+    }
     setCopiedNumber(num);
     showToast(`Copied ${label} account number: ${num}`);
     setTimeout(() => setCopiedNumber(null), 2000);

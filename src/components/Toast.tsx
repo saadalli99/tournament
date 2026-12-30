@@ -11,7 +11,7 @@ export const Toast: React.FC = () => {
   const isSuccess = toastMessage.includes('success') || toastMessage.includes('Approved') || toastMessage.includes('Registered') || toastMessage.includes('Welcome') || toastMessage.includes('unlocked');
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 max-w-md animate-in fade-in slide-in-from-bottom-5 duration-200">
+    <div className="fixed bottom-6 right-6 z-[80] max-w-md transition-all duration-200">
       <div className={`flex items-center gap-3 px-4 py-3 rounded-lg border shadow-2xl backdrop-blur-md ${
         isWarning
           ? 'bg-[#1F1F1F]/95 border-[#E50914]/60 text-white shadow-[#E50914]/10'

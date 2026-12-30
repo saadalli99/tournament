@@ -69,6 +69,14 @@ export const Navbar: React.FC<NavbarProps> = ({
     }, 750);
   };
 
+  useEffect(() => {
+    return () => {
+      if (clickTimerRef.current) {
+        clearTimeout(clickTimerRef.current);
+      }
+    };
+  }, []);
+
   return (
     <header className="sticky top-0 z-40 w-full bg-[#141414]/95 backdrop-blur-md border-b border-[#262626]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

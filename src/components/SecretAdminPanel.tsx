@@ -102,7 +102,9 @@ export const SecretAdminPanel: React.FC = () => {
   const [copiedGoogleGuide, setCopiedGoogleGuide] = useState(false);
 
   const handleCopyGoogleGuide = () => {
-    navigator.clipboard.writeText(GOOGLE_OAUTH_SETUP_INSTRUCTIONS);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(GOOGLE_OAUTH_SETUP_INSTRUCTIONS).catch(() => {});
+    }
     setCopiedGoogleGuide(true);
     showToast('Google OAuth 2.0 Setup Guide copied to clipboard!');
     setTimeout(() => setCopiedGoogleGuide(false), 2500);
@@ -195,7 +197,9 @@ export const SecretAdminPanel: React.FC = () => {
   };
 
   const handleCopySql = () => {
-    navigator.clipboard.writeText(SUPABASE_SQL_SCHEMA);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(SUPABASE_SQL_SCHEMA).catch(() => {});
+    }
     setCopiedSql(true);
     showToast('Supabase SQL Schema & RLS policies copied to clipboard!');
     setTimeout(() => setCopiedSql(false), 2500);
@@ -320,7 +324,7 @@ export const SecretAdminPanel: React.FC = () => {
               >
                 <span>Deposits</span>
                 {pendingDeposits.length > 0 && (
-                  <span className="bg-[#E50914] text-white text-[10px] px-1.5 py-0.2 rounded font-mono">
+                  <span className="bg-[#E50914] text-white text-[10px] px-1.5 py-0.5 rounded font-mono">
                     {pendingDeposits.length}
                   </span>
                 )}
@@ -335,7 +339,7 @@ export const SecretAdminPanel: React.FC = () => {
               >
                 <span>Withdrawals</span>
                 {pendingWithdrawals.length > 0 && (
-                  <span className="bg-[#E50914] text-white text-[10px] px-1.5 py-0.2 rounded font-mono">
+                  <span className="bg-[#E50914] text-white text-[10px] px-1.5 py-0.5 rounded font-mono">
                     {pendingWithdrawals.length}
                   </span>
                 )}
@@ -360,7 +364,7 @@ export const SecretAdminPanel: React.FC = () => {
               >
                 <span>Top-Up Orders</span>
                 {pendingTopups.length > 0 && (
-                  <span className="bg-[#F59E0B] text-black text-[10px] px-1.5 py-0.2 rounded font-mono font-bold">
+                  <span className="bg-[#F59E0B] text-black text-[10px] px-1.5 py-0.5 rounded font-mono font-bold">
                     {pendingTopups.length}
                   </span>
                 )}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useTournaments } from '../context/TournamentContext';
 import {
   Video,
   Sparkles,
@@ -75,6 +76,7 @@ const DEFAULT_SAMPLE_VIDEOS: GeneratedVideo[] = [
 const VIDEO_DRAFT_KEY = 'netflix_video_studio_draft';
 
 export const VideoStudio: React.FC<VideoStudioProps> = ({ initialPrompt = '' }) => {
+  const { showToast } = useTournaments();
   const savedDraft = React.useMemo(() => {
     try {
       const raw = localStorage.getItem(VIDEO_DRAFT_KEY);
@@ -186,7 +188,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({ initialPrompt = '' }) 
       setCurrentVideo(newVideo);
       setHistory(prev => [newVideo, ...prev]);
     } catch (err: any) {
-      console.error('[Video Generation Error]:', err);
+      console.warn('[Video Generation Notice]:', err);
       setErrorMessage(
         err.message || 'Video generation encountered an error. Please verify your connection and try again.'
       );
@@ -472,9 +474,13 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({ initialPrompt = '' }) 
                     <button
                       type="button"
                       onClick={() => {
-                        if (navigator.clipboard) {
-                          navigator.clipboard.writeText(currentVideo.prompt);
-                          alert('Prompt copied to clipboard!');
+                        if (navigator.clipboard?.writeText) {
+                          navigator.clipboard
+                            .writeText(currentVideo.prompt)
+                            .then(() => showToast('Prompt copied to clipboard!'))
+                            .catch(() => showToast('Could not access clipboard.'));
+                        } else {
+                          showToast('Clipboard not supported in this browser.');
                         }
                       }}
                       title="Copy Prompt"

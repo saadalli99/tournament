@@ -18,14 +18,18 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
   const { currentUser, joinTournament, checkSufficientBalance, showToast } = useTournaments();
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
-  const isJoined = currentUser ? tournament.registered_players.includes(currentUser.id) : false;
-  const isFull = tournament.registered_players.length >= tournament.max_slots;
-  const slotsPercentage = Math.min(100, (tournament.registered_players.length / tournament.max_slots) * 100);
+  const players = Array.isArray(tournament.registered_players) ? tournament.registered_players : [];
+  const isJoined = currentUser ? players.includes(currentUser.id) : false;
+  const maxSlots = Number(tournament.max_slots) > 0 ? Number(tournament.max_slots) : 0;
+  const isFull = maxSlots > 0 && players.length >= maxSlots;
+  const slotsPercentage = maxSlots > 0 ? Math.min(100, (players.length / maxSlots) * 100) : 0;
 
   const { sufficient, missing } = checkSufficientBalance(tournament.entry_fee);
 
   const handleCopy = (text: string, fieldName: string) => {
-    navigator.clipboard.writeText(text);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
     setCopiedField(fieldName);
     showToast(`Copied ${fieldName}: ${text}`);
     setTimeout(() => setCopiedField(null), 2000);
@@ -130,7 +134,7 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
                 <span>Slots Registered</span>
               </span>
               <span className="font-mono tabular-nums text-white font-medium">
-                {tournament.registered_players.length} / {tournament.max_slots}
+                {players.length} / {maxSlots}
               </span>
             </div>
             <div className="w-full h-1.5 bg-[#262626] rounded-full overflow-hidden">
@@ -235,7 +239,7 @@ export const TournamentCard: React.FC<TournamentCardProps> = ({
           ) : (
             <button
               onClick={handleJoinClick}
-              className="w-full py-2.5 px-4 rounded bg-[#E50914] hover:bg-[#B81D24] text-white text-xs font-bold uppercase tracking-wider transition-colors shadow-lg shadow-[#E50914]/20 active:scale-98"
+              className="w-full py-2.5 px-4 rounded bg-[#E50914] hover:bg-[#B81D24] text-white text-xs font-bold uppercase tracking-wider transition-colors shadow-lg shadow-[#E50914]/20 active:scale-[0.98]"
             >
               Join Match · RS {tournament.entry_fee}
             </button>
