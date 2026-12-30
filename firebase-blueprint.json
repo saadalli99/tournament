@@ -1,0 +1,98 @@
+{
+  "entities": {
+    "UserProfile": {
+      "collection": "users",
+      "fields": {
+        "id": { "type": "string", "description": "Unique user ID matching auth.uid" },
+        "email": { "type": "string", "description": "User Google or account email" },
+        "full_name": { "type": "string", "description": "Full display or gamer name" },
+        "phone": { "type": "string", "description": "User contact phone number" },
+        "game_uid": { "type": "string", "description": "Free Fire / PUBG Mobile game UID" },
+        "wallet_balance": { "type": "number", "description": "Current RS wallet balance, strictly starts at 0" },
+        "role": { "type": "string", "description": "Role: user or admin" },
+        "avatar_url": { "type": "string", "description": "Profile picture URL" },
+        "is_banned": { "type": "boolean", "description": "Account suspension status" },
+        "created_at": { "type": "string", "description": "ISO timestamp of creation" }
+      }
+    },
+    "Tournament": {
+      "collection": "tournaments",
+      "fields": {
+        "id": { "type": "string", "description": "Unique tournament ID" },
+        "title": { "type": "string", "description": "Tournament match title" },
+        "game": { "type": "string", "description": "Game title: Free Fire or PUBG Mobile" },
+        "mode": { "type": "string", "description": "Solo, Duo, or Squad" },
+        "map": { "type": "string", "description": "Map name like Bermuda, Erangel" },
+        "entry_fee": { "type": "number", "description": "Entry fee in RS" },
+        "prize_pool": { "type": "number", "description": "Total prize pool in RS" },
+        "per_kill_reward": { "type": "number", "description": "Per kill reward in RS" },
+        "max_slots": { "type": "number", "description": "Max player slots" },
+        "match_time": { "type": "string", "description": "Scheduled time" },
+        "status": { "type": "string", "description": "UPCOMING, LIVE, COMPLETED, CANCELLED" },
+        "room_id": { "type": "string", "description": "Custom lobby room ID" },
+        "room_password": { "type": "string", "description": "Custom lobby password" },
+        "registered_players": { "type": "array", "description": "User IDs of registered players" },
+        "banner_url": { "type": "string", "description": "Tournament poster image URL" },
+        "rules": { "type": "array", "description": "Match guidelines" }
+      }
+    },
+    "TournamentRegistration": {
+      "collection": "registrations",
+      "fields": {
+        "id": { "type": "string", "description": "Registration ID" },
+        "tournament_id": { "type": "string", "description": "Target tournament ID" },
+        "user_id": { "type": "string", "description": "Participant user ID" },
+        "player_name": { "type": "string", "description": "In-game player name" },
+        "game_uid": { "type": "string", "description": "Target game UID" },
+        "paid_fee": { "type": "number", "description": "Fee deducted" },
+        "registered_at": { "type": "string", "description": "ISO timestamp of registration" }
+      }
+    },
+    "DepositRequest": {
+      "collection": "deposits",
+      "fields": {
+        "id": { "type": "string", "description": "Deposit request ID" },
+        "user_id": { "type": "string", "description": "Depositor user ID" },
+        "user_name": { "type": "string", "description": "Depositor name" },
+        "user_phone": { "type": "string", "description": "Depositor phone number" },
+        "gateway": { "type": "string", "description": "Easypaisa or JazzCash" },
+        "amount": { "type": "number", "description": "Deposit amount in RS" },
+        "trx_id": { "type": "string", "description": "Transaction ID from SMS/Receipt" },
+        "screenshot_url": { "type": "string", "description": "Payment proof screenshot" },
+        "status": { "type": "string", "description": "PENDING, ACCEPTED, or REJECTED" },
+        "admin_note": { "type": "string", "description": "Optional admin feedback" },
+        "created_at": { "type": "string", "description": "ISO timestamp" },
+        "processed_at": { "type": "string", "description": "Approval/rejection timestamp" }
+      }
+    },
+    "WithdrawalRequest": {
+      "collection": "withdrawals",
+      "fields": {
+        "id": { "type": "string", "description": "Withdrawal request ID" },
+        "user_id": { "type": "string", "description": "Withdrawer user ID" },
+        "user_name": { "type": "string", "description": "Withdrawer name" },
+        "account_title": { "type": "string", "description": "Bank/Wallet account title" },
+        "account_number": { "type": "string", "description": "Account number" },
+        "payment_method": { "type": "string", "description": "Easypaisa or JazzCash" },
+        "amount": { "type": "number", "description": "Withdrawal amount in RS" },
+        "status": { "type": "string", "description": "PENDING, COMPLETED, or REJECTED" },
+        "created_at": { "type": "string", "description": "ISO timestamp" },
+        "processed_at": { "type": "string", "description": "Processed timestamp" }
+      }
+    },
+    "TopUpOrder": {
+      "collection": "topups",
+      "fields": {
+        "id": { "type": "string", "description": "Top-up order ID" },
+        "user_id": { "type": "string", "description": "Buyer user ID" },
+        "user_name": { "type": "string", "description": "Buyer name" },
+        "game": { "type": "string", "description": "Free Fire or PUBG Mobile" },
+        "item_title": { "type": "string", "description": "Diamond or UC package title" },
+        "amount_cost": { "type": "number", "description": "RS cost" },
+        "game_uid": { "type": "string", "description": "Player game UID" },
+        "status": { "type": "string", "description": "PENDING, COMPLETED, or REJECTED" },
+        "created_at": { "type": "string", "description": "ISO timestamp" }
+      }
+    }
+  }
+}

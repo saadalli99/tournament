@@ -1,0 +1,8 @@
+{
+  "name": "Remix Netflix Tournament — eSports Gaming Platform",
+  "description": "Dark-themed competitive eSports gaming platform for Free Fire \u0026 PUBG tournaments with Pakistani mobile payment cashier and secret administrative suite.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
