@@ -9,14 +9,19 @@ import {
   TopUpItem,
   PaymentGateway,
   GameTitle,
-  MatchMode
+  MatchMode,
+  UserLastState
 } from '../types';
 import { INITIAL_TOURNAMENTS, FREEFIRE_BANNER, PUBG_BANNER } from '../lib/initialData';
 import {
   auth,
   db,
   signInWithOAuth as firebaseSignInWithOAuth,
+  completeGoogleRedirectSignIn,
   checkOrCreateUserProfile,
+  findExistingUserByEmail,
+  claimEmailAtomically,
+  normalizeEmail,
   signOutUser,
   onAuthStateChanged,
   doc,
@@ -55,6 +60,7 @@ interface TournamentContextType {
   allUsers: UserProfile[];
   tournaments: Tournament[];
   isGoogleLoading: boolean;
+  authReady: boolean;
   
   // Strict User Data Isolation (Guaranteed: User A can NEVER view User B's records)
   myDeposits: DepositRequest[];
@@ -84,11 +90,24 @@ interface TournamentContextType {
   supabaseConnected: boolean;
   refreshSupabaseSync: () => Promise<void>;
 
+  // Cross-session progress save & resume
+  saveUserProgress: (partial: Partial<UserLastState>, options?: { immediate?: boolean }) => void;
+
   // Real Google Sign-In & Dual Auth Operations
-  signInWithOAuth: (options?: { provider?: string }) => Promise<{ success: boolean; isNewUser?: boolean; fallbackNeeded?: boolean; message: string; user?: UserProfile }>;
-  loginWithRealGoogle: () => Promise<{ success: boolean; fallbackNeeded?: boolean; message: string }>;
-  login: (email: string) => { success: boolean; message: string };
-  signup: (data: { email: string; full_name: string; phone: string; game_uid: string }) => { success: boolean; message: string };
+  signInWithOAuth: (options?: { provider?: string }) => Promise<{
+    success: boolean;
+    isNewUser?: boolean;
+    fallbackNeeded?: boolean;
+    unauthorizedDomain?: boolean;
+    currentDomain?: string;
+    redirecting?: boolean;
+    duplicateBlocked?: boolean;
+    message: string;
+    user?: UserProfile;
+  }>;
+  loginWithRealGoogle: () => Promise<{ success: boolean; fallbackNeeded?: boolean; unauthorizedDomain?: boolean; currentDomain?: string; message: string }>;
+  login: (email: string) => Promise<{ success: boolean; message: string }>;
+  signup: (data: { email: string; full_name: string; phone: string; game_uid: string }) => Promise<{ success: boolean; message: string }>;
   loginWithGoogle: (googleAccount: { email: string; name: string; avatarUrl?: string }) => { success: boolean; isNewUser: boolean; message: string };
   updateUserProfile: (data: { phone?: string; game_uid?: string; full_name?: string }) => Promise<void>;
   logout: () => Promise<void>;
@@ -163,6 +182,7 @@ function dedupeById<T extends { id?: string }>(items: T[]): T[] {
 
 export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [authReady, setAuthReady] = useState<boolean>(() => !isFirebaseConfigured);
   const [supabaseConnected, setSupabaseConnected] = useState<boolean>(() => getSupabaseConfig().isConnected);
 
   // Load persisted real user accounts only (zero demo accounts)
@@ -298,8 +318,96 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
     localStorage.setItem(STORAGE_KEY + '_topups', JSON.stringify(topupOrders));
   }, [topupOrders]);
 
-  // Track Firestore seeded state
+  // Track Firestore seeded state & progress save debounce
   const hasSeededTournaments = useRef(false);
+  const progressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingProgressRef = useRef<UserLastState | null>(null);
+  const lastPersistedProgressSigRef = useRef<string>('');
+  const currentUserIdRef = useRef<string | null>(currentUserId);
+  useEffect(() => {
+    currentUserIdRef.current = currentUserId;
+  }, [currentUserId]);
+
+  const flushProgressToFirestore = (uid: string | null, stateToSave: UserLastState | null) => {
+    if (!isFirebaseConfigured || !uid || isDemoId(uid) || !stateToSave) return;
+    const sig = `${stateToSave.last_tab}|${stateToSave.last_game_filter}|${stateToSave.last_topup_game || ''}|${Math.round(stateToSave.last_scroll_y / 20)}`;
+    if (sig === lastPersistedProgressSigRef.current) return;
+    lastPersistedProgressSigRef.current = sig;
+    setDoc(doc(db, 'users', uid), { last_state: stateToSave }, { merge: true }).catch(() => {});
+  };
+
+  const saveUserProgress = (partial: Partial<UserLastState>, options?: { immediate?: boolean }) => {
+    const uid = currentUserIdRef.current;
+    const base: UserLastState = pendingProgressRef.current || {
+      last_tab: 'tournaments',
+      last_game_filter: 'ALL',
+      last_scroll_y: 0,
+      last_visited_at: new Date().toISOString()
+    };
+    const next: UserLastState = {
+      ...base,
+      ...partial,
+      last_scroll_y: Math.max(0, Math.min(50000, Math.round(partial.last_scroll_y ?? base.last_scroll_y ?? 0))),
+      last_visited_at: new Date().toISOString()
+    };
+    pendingProgressRef.current = next;
+
+    // Mirror locally for instant zero-flicker restore
+    try {
+      localStorage.setItem('netflix_tournament_ui_tab', next.last_tab);
+      localStorage.setItem('netflix_tournament_ui_filter', next.last_game_filter);
+      localStorage.setItem('netflix_tournament_ui_scroll', String(next.last_scroll_y));
+      if (next.last_topup_game) {
+        localStorage.setItem('netflix_tournament_topup_game', next.last_topup_game);
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+
+    if (!uid || isDemoId(uid)) return;
+
+    // Update cached user object in memory so state stays fresh
+    setAllUsers(prev =>
+      prev.map(u => (u.id === uid ? { ...u, last_state: next } : u))
+    );
+
+    if (progressTimerRef.current) {
+      clearTimeout(progressTimerRef.current);
+      progressTimerRef.current = null;
+    }
+
+    if (options?.immediate) {
+      flushProgressToFirestore(uid, next);
+    } else {
+      progressTimerRef.current = setTimeout(() => {
+        flushProgressToFirestore(currentUserIdRef.current, pendingProgressRef.current);
+        progressTimerRef.current = null;
+      }, 2000);
+    }
+  };
+
+  // Flush unsaved progress immediately when user closes/leaves tab
+  useEffect(() => {
+    const handleFlush = () => {
+      if (progressTimerRef.current) {
+        clearTimeout(progressTimerRef.current);
+        progressTimerRef.current = null;
+      }
+      flushProgressToFirestore(currentUserIdRef.current, pendingProgressRef.current);
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') handleFlush();
+    };
+    window.addEventListener('pagehide', handleFlush);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('pagehide', handleFlush);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (progressTimerRef.current) {
+        clearTimeout(progressTimerRef.current);
+      }
+    };
+  }, []);
 
   // ==========================================
   // SUPABASE CLOUD SYNC (SAVE & RESUME DATA)
@@ -377,48 +485,92 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
   // REAL-TIME FIRESTORE SYNCHRONIZATION
   // ==========================================
 
-  // 1. Listen to Firebase Auth state
+  // 1. Handle Google redirect sign-in result (GitHub Pages / mobile) & listen to Firebase Auth state
   useEffect(() => {
-    if (!isFirebaseConfigured) return;
+    if (!isFirebaseConfigured) {
+      setAuthReady(true);
+      return;
+    }
 
-    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-      if (fbUser) {
-        const uid = fbUser.uid;
-        setCurrentUserId(uid);
+    let isActive = true;
 
-        try {
-          const userDocRef = doc(db, 'users', uid);
-          const snap = await getDoc(userDocRef);
+    const hydrateFirebaseUser = async (fbUser: {
+      uid: string;
+      email?: string | null;
+      displayName?: string | null;
+      photoURL?: string | null;
+      emailVerified?: boolean;
+    }) => {
+      try {
+        const { profile, isNew, duplicateAccount, linkedLegacy } = await checkOrCreateUserProfile({
+          uid: fbUser.uid,
+          email: fbUser.email,
+          displayName: fbUser.displayName,
+          photoURL: fbUser.photoURL,
+          emailVerified: fbUser.emailVerified
+        });
 
-          if (!snap.exists()) {
-            // STRICT INITIAL RS 0 RULE: New account defaults to 0 wallet balance
-            const newProfile: UserProfile = {
-              id: uid,
-              email: fbUser.email || '',
-              full_name: fbUser.displayName || fbUser.email?.split('@')[0] || 'Gamer ' + uid.slice(0, 5),
-              phone: '',
-              game_uid: '',
-              wallet_balance: 0,
-              role: 'user',
-              auth_provider: 'google',
-              avatar_url: fbUser.photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(fbUser.displayName || 'G')}`,
-              is_banned: false,
-              created_at: new Date().toISOString()
-            };
-            await setDoc(userDocRef, newProfile);
-            await upsertSupabaseProfile(newProfile);
-            setAllUsers(prev => [...prev.filter(u => u.id !== uid), newProfile]);
-          } else {
-            const data = { ...(snap.data() as UserProfile), id: snap.id };
-            setAllUsers(prev => dedupeById([...prev.filter(u => u.id !== uid), data]));
-          }
-        } catch (err) {
-          handleFirestoreError(err, OperationType.READ, `users/${uid}`);
+        if (!isActive) return;
+
+        if (duplicateAccount) {
+          await signOutUser();
+          showToast('Only one account is allowed per Gmail address. Please sign in with the account already linked to this Gmail.');
+          return;
         }
+
+        if (!profile) return;
+        const userProfile = profile as unknown as UserProfile;
+
+        if (userProfile.is_banned) {
+          await signOutUser();
+          setCurrentUserId(null);
+          showToast('This Google account has been banned by tournament administration.');
+          return;
+        }
+
+        setAllUsers(prev => dedupeById([...prev.filter(u => u.id !== userProfile.id), userProfile]));
+        setCurrentUserId(userProfile.id);
+        await upsertSupabaseProfile(userProfile);
+
+        if (isNew) {
+          showToast(`Google Sign-In successful! Welcome, ${userProfile.full_name}. Initial balance: RS 0`);
+        } else if (linkedLegacy) {
+          showToast(`Linked your existing account (${userProfile.full_name}) with Google! Your saved data is restored.`);
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.READ, `users/${fbUser.uid}`);
+      }
+    };
+
+    // Complete redirect sign-in when returning from Google OAuth on GitHub Pages
+    completeGoogleRedirectSignIn().then(async ({ user, error }) => {
+      if (!isActive) return;
+      if (error) {
+        if (error.code === 'auth/unauthorized-domain') {
+          showToast(`Add "${window.location.hostname}" to Firebase Authorized domains to enable Google Login.`);
+        } else if (error.code && error.code !== 'auth/no-current-user') {
+          showToast(`Google Sign-In notice: ${error.message || error.code}`);
+        }
+      }
+      if (user) {
+        await hydrateFirebaseUser(user);
       }
     });
 
-    return () => unsubscribe();
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      if (!isActive) return;
+      if (fbUser) {
+        await hydrateFirebaseUser(fbUser);
+      }
+      if (isActive) {
+        setAuthReady(true);
+      }
+    });
+
+    return () => {
+      isActive = false;
+      unsubscribe();
+    };
   }, []);
 
   // 2. Real-time listener for current user document
@@ -669,17 +821,44 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
   };
 
   // GOOGLE OAUTH FLOW USING FIREBASE CREDENTIALS (signInWithOAuth)
-  // Ensures session persistence and automatically triggers database check/creation with default wallet balance of RS 0
+  // Supports popup (desktop / iframe) and automatic redirect fallback (GitHub Pages / mobile)
+  // Enforces strictly ONE web account per Gmail & initial RS 0 wallet balance
   const signInWithOAuth = async (options: { provider?: string } = { provider: 'google' }): Promise<{
     success: boolean;
     isNewUser?: boolean;
     fallbackNeeded?: boolean;
+    unauthorizedDomain?: boolean;
+    currentDomain?: string;
+    redirecting?: boolean;
+    duplicateBlocked?: boolean;
     message: string;
     user?: UserProfile;
   }> => {
     setIsGoogleLoading(true);
     try {
-      const { data, error } = await firebaseSignInWithOAuth(options);
+      const { data, error, unauthorizedDomain, currentDomain, redirecting } = await firebaseSignInWithOAuth(options);
+
+      if (redirecting) {
+        return {
+          success: false,
+          redirecting: true,
+          message: 'Redirecting to Google Sign-In...'
+        };
+      }
+
+      if (unauthorizedDomain) {
+        setIsGoogleLoading(false);
+        const host = currentDomain || (typeof window !== 'undefined' ? window.location.hostname : '');
+        const msg = `Domain "${host}" is not authorized in Firebase Auth. Add it in Firebase Console → Authentication → Settings → Authorized domains.`;
+        showToast(msg);
+        return {
+          success: false,
+          unauthorizedDomain: true,
+          currentDomain: host,
+          message: msg
+        };
+      }
+
       if (error) {
         setIsGoogleLoading(false);
         if (
@@ -688,32 +867,57 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
           error.code === 'auth/popup-closed-by-user' ||
           error.message?.includes('iframe')
         ) {
-          showToast('Google sign-in popup was blocked or closed. Please allow popups or enter your Gmail below.');
+          showToast('Google sign-in popup was blocked or closed. Please allow popups and try again.');
           return {
             success: false,
             fallbackNeeded: true,
-            message: 'Popup blocked or closed by browser.'
+            message: 'Popup blocked or closed by browser. Please allow popups and retry.'
           };
         }
-        showToast(`Google Sign-In note: ${error.message || 'Please select Google account'}`);
-        return { success: false, fallbackNeeded: true, message: error.message || 'Error occurred' };
+        if (error.code === 'auth/network-request-failed') {
+          showToast('Network error during Google Sign-In. Check your connection or disable ad blockers.');
+          return {
+            success: false,
+            message: 'Network error during Google Sign-In. Check your connection or disable ad blockers.'
+          };
+        }
+        showToast(`Google Sign-In error: ${error.message || error.code || 'Please try again.'}`);
+        return { success: false, message: error.message || error.code || 'Error occurred' };
       }
 
       if (!data?.user) {
         setIsGoogleLoading(false);
-        return { success: false, fallbackNeeded: true, message: 'No Google user received.' };
+        return { success: false, message: 'No Google user received. Please try again.' };
       }
 
       const fbUser = data.user;
-      // Database check / creation with STRICT initial 0 RS wallet balance
-      const { profile, isNew } = await checkOrCreateUserProfile({
+      // Database check / atomic Gmail claim creation with STRICT initial 0 RS wallet balance
+      const { profile, isNew, duplicateAccount, linkedLegacy } = await checkOrCreateUserProfile({
         uid: fbUser.uid,
         email: fbUser.email,
         displayName: fbUser.displayName,
-        photoURL: fbUser.photoURL
+        photoURL: fbUser.photoURL,
+        emailVerified: fbUser.emailVerified
       });
 
-      const userProfile = profile as UserProfile;
+      if (duplicateAccount) {
+        await signOutUser();
+        setIsGoogleLoading(false);
+        const dupMsg = 'Only one web account is allowed per Gmail address. This Gmail is already linked to another account.';
+        showToast(dupMsg);
+        return {
+          success: false,
+          duplicateBlocked: true,
+          message: dupMsg
+        };
+      }
+
+      if (!profile) {
+        setIsGoogleLoading(false);
+        return { success: false, message: 'Could not load your Google profile. Please try again.' };
+      }
+
+      const userProfile = profile as unknown as UserProfile;
       if (userProfile.is_banned) {
         await signOutUser();
         setIsGoogleLoading(false);
@@ -721,15 +925,17 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
         return { success: false, message: 'Account banned' };
       }
 
-      setAllUsers(prev => [...prev.filter(u => u.id !== userProfile.id), userProfile]);
+      setAllUsers(prev => dedupeById([...prev.filter(u => u.id !== userProfile.id), userProfile]));
       setCurrentUserId(userProfile.id);
       await upsertSupabaseProfile(userProfile);
       setIsGoogleLoading(false);
 
       if (isNew) {
         showToast(`Google Sign-In successful! Welcome, ${userProfile.full_name}. Initial balance: RS 0`);
+      } else if (linkedLegacy) {
+        showToast(`Welcome back, ${userProfile.full_name}! Linked your existing account with Google.`);
       } else {
-        showToast(`Welcome back, ${userProfile.full_name}! (Google Authenticated)`);
+        showToast(`Welcome back, ${userProfile.full_name}! Resuming your saved account.`);
       }
 
       return {
@@ -741,7 +947,7 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
     } catch (err: unknown) {
       setIsGoogleLoading(false);
       const error = err as Error;
-      return { success: false, fallbackNeeded: true, message: error.message };
+      return { success: false, message: error.message || 'Google Sign-In failed.' };
     }
   };
 
@@ -750,47 +956,25 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
     return signInWithOAuth({ provider: 'google' });
   };
 
-  // Google OAuth Modal / Direct Chooser
+  // Legacy direct chooser (strictly guarded by canonical Gmail uniqueness; never creates duplicates)
   const loginWithGoogle = (googleAccount: { email: string; name: string; avatarUrl?: string }) => {
-    const emailNormalized = googleAccount.email.trim().toLowerCase();
-    const existing = allUsers.find(u => u.email.toLowerCase() === emailNormalized);
+    const emailNormalized = normalizeEmail(googleAccount.email);
+    const existing = allUsers.find(u => normalizeEmail(u.email) === emailNormalized);
 
     if (existing) {
       if (existing.is_banned) {
         return { success: false, isNewUser: false, message: 'This Google account has been banned by tournament administration.' };
       }
       setCurrentUserId(existing.id);
-      showToast(`Welcome back, ${existing.full_name}! (Google Authenticated)`);
+      showToast(`Welcome back, ${existing.full_name}!`);
       return { success: true, isNewUser: false, message: 'Authenticated via Google.' };
     }
 
-    // STRICT PRIVACY & INITIAL BALANCE RULE:
-    // When a user logs in for the first time via Google, their wallet_balance MUST strictly be set to 0.00 (RS 0).
-    const newGoogleUser: UserProfile = {
-      id: `usr-google-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
-      email: emailNormalized,
-      full_name: googleAccount.name.trim() || emailNormalized.split('@')[0],
-      phone: '',
-      game_uid: '',
-      wallet_balance: 0, // STRICT RS 0 DEFAULT RULE
-      role: 'user',
-      auth_provider: 'google',
-      avatar_url: googleAccount.avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(googleAccount.name)}`,
-      is_banned: false,
-      created_at: new Date().toISOString()
+    return {
+      success: false,
+      isNewUser: false,
+      message: 'Please sign in using the official Continue with Google button.'
     };
-
-    setAllUsers(prev => [...prev, newGoogleUser]);
-    setCurrentUserId(newGoogleUser.id);
-
-    // Save to Firestore & Supabase if connected
-    if (isFirebaseConfigured) {
-      setDoc(doc(db, 'users', newGoogleUser.id), newGoogleUser).catch(() => {});
-    }
-    upsertSupabaseProfile(newGoogleUser);
-
-    showToast(`Google Sign-In successful! Welcome, ${newGoogleUser.full_name}. Initial balance: RS 0`);
-    return { success: true, isNewUser: true, message: 'Google Account created with RS 0 balance.' };
   };
 
   // Update User Profile (Gaming UID, Phone)
@@ -814,9 +998,19 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
     showToast('Profile information updated successfully!');
   };
 
-  // Standard Email/Password Auth
-  const login = (email: string) => {
-    const found = allUsers.find(u => u.email.toLowerCase() === email.trim().toLowerCase());
+  // Standard Email Login — checks local state AND Firestore so accounts resume across devices & GitHub Pages
+  const login = async (email: string) => {
+    const canonical = normalizeEmail(email);
+    let found = allUsers.find(u => normalizeEmail(u.email) === canonical) || null;
+
+    if (!found && isFirebaseConfigured) {
+      const remote = await findExistingUserByEmail(email);
+      if (remote) {
+        found = remote as unknown as UserProfile;
+        setAllUsers(prev => dedupeById([...prev.filter(u => u.id !== found!.id), found!]));
+      }
+    }
+
     if (!found) {
       return { success: false, message: 'Account not found. Please register or sign in with Google.' };
     }
@@ -824,20 +1018,40 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
       return { success: false, message: 'This account has been banned. Please contact tournament support.' };
     }
     setCurrentUserId(found.id);
-    showToast(`Welcome back, ${found.full_name}!`);
+    showToast(`Welcome back, ${found.full_name}! Resuming where you left off.`);
     return { success: true, message: 'Logged in successfully.' };
   };
 
-  const signup = (data: { email: string; full_name: string; phone: string; game_uid: string }) => {
-    const existing = allUsers.find(u => u.email.toLowerCase() === data.email.trim().toLowerCase());
-    if (existing) {
-      return { success: false, message: 'An account with this email already exists.' };
+  // Email Signup — strictly enforces ONE web account per canonical Gmail across all devices via Firestore
+  const signup = async (data: { email: string; full_name: string; phone: string; game_uid: string }) => {
+    const rawEmail = data.email.trim().toLowerCase();
+    const canonicalEmail = normalizeEmail(rawEmail);
+
+    const existingLocal = allUsers.find(u => normalizeEmail(u.email) === canonicalEmail);
+    if (existingLocal) {
+      return {
+        success: false,
+        message: 'Only one account is allowed per Gmail address. This Gmail is already registered — please Sign In instead.'
+      };
+    }
+
+    if (isFirebaseConfigured) {
+      const existingRemote = await findExistingUserByEmail(rawEmail);
+      if (existingRemote) {
+        const remoteProfile = existingRemote as unknown as UserProfile;
+        setAllUsers(prev => dedupeById([...prev.filter(u => u.id !== remoteProfile.id), remoteProfile]));
+        return {
+          success: false,
+          message: 'Only one account is allowed per Gmail address. This Gmail is already registered — please Sign In instead.'
+        };
+      }
     }
 
     // STRICT RULE: Initial wallet balance MUST strictly be set to 0 (RS 0)
     const newUser: UserProfile = {
       id: `usr-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-      email: data.email.trim(),
+      email: rawEmail,
+      email_normalized: canonicalEmail,
       full_name: data.full_name.trim(),
       phone: data.phone.trim(),
       game_uid: data.game_uid.trim(),
@@ -848,26 +1062,46 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
       created_at: new Date().toISOString()
     };
 
-    setAllUsers(prev => [...prev, newUser]);
-    setCurrentUserId(newUser.id);
-
     if (isFirebaseConfigured) {
-      setDoc(doc(db, 'users', newUser.id), newUser).catch(() => {});
+      const claim = await claimEmailAtomically(rawEmail, newUser.id, 'email');
+      if (!claim.allowed) {
+        return {
+          success: false,
+          message: 'Only one account is allowed per Gmail address. Please Sign In to your existing account.'
+        };
+      }
+      try {
+        await setDoc(doc(db, 'users', newUser.id), newUser);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `users/${newUser.id}`);
+        return { success: false, message: 'Could not save account to database. Please try again.' };
+      }
     }
-    upsertSupabaseProfile(newUser);
+
+    setAllUsers(prev => dedupeById([...prev, newUser]));
+    setCurrentUserId(newUser.id);
+    await upsertSupabaseProfile(newUser);
 
     showToast(`Account created! Welcome, ${newUser.full_name}. Initial balance: RS 0`);
     return { success: true, message: 'Account created successfully.' };
   };
 
   const logout = async () => {
+    // Save final position/tab before signing out so next login resumes right where they left off
+    if (progressTimerRef.current) {
+      clearTimeout(progressTimerRef.current);
+      progressTimerRef.current = null;
+    }
+    flushProgressToFirestore(currentUserIdRef.current, pendingProgressRef.current);
+    lastPersistedProgressSigRef.current = '';
+
     try {
       await signOutUser();
     } catch {
       // Ignore
     }
     setCurrentUserId(null);
-    showToast('You have been signed out.');
+    showToast('Your progress is saved. You have been signed out.');
   };
 
   // Deposit Handling (Pending until Admin approves)
@@ -1528,6 +1762,7 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
         allUsers,
         tournaments,
         isGoogleLoading,
+        authReady,
         myDeposits,
         myWithdrawals,
         myRegistrations,
@@ -1546,6 +1781,7 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
         showToast,
         supabaseConnected,
         refreshSupabaseSync,
+        saveUserProgress,
         signInWithOAuth,
         loginWithRealGoogle,
         login,

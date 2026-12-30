@@ -1,9 +1,19 @@
 export type UserRole = 'user' | 'admin';
 export type AuthProvider = 'google' | 'email';
+export type AppTab = 'tournaments' | 'topup' | 'cashier' | 'mymatches' | 'rules' | 'videostudio';
+
+export interface UserLastState {
+  last_tab: AppTab;
+  last_game_filter: 'ALL' | GameTitle;
+  last_scroll_y: number;
+  last_topup_game?: GameTitle;
+  last_visited_at: string;
+}
 
 export interface UserProfile {
   id: string; // Corresponds to auth.uid()
   email: string;
+  email_normalized?: string; // Canonical Gmail/email key for strict 1-account-per-Gmail enforcement
   full_name: string;
   phone: string;
   game_uid: string;
@@ -12,6 +22,7 @@ export interface UserProfile {
   auth_provider?: AuthProvider;
   avatar_url?: string;
   is_banned?: boolean;
+  last_state?: UserLastState;
   created_at: string;
 }
 

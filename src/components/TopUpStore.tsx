@@ -10,18 +10,61 @@ interface TopUpStoreProps {
 }
 
 export const TopUpStore: React.FC<TopUpStoreProps> = ({ onOpenCashier, onOpenAuth }) => {
-  const { currentUser, buyTopUp, myTopUpOrders, checkSufficientBalance } = useTournaments();
-  const [selectedGame, setSelectedGame] = useState<GameTitle>('Free Fire');
-  const [playerUid, setPlayerUid] = useState<string>(currentUser?.game_uid || '');
+  const { currentUser, buyTopUp, myTopUpOrders, checkSufficientBalance, saveUserProgress } = useTournaments();
+  const TOPUP_GAME_KEY = 'netflix_tournament_topup_game';
+  const TOPUP_UID_KEY = `netflix_tournament_topup_uid_${currentUser?.id || 'guest'}`;
+
+  const [selectedGame, setSelectedGame] = useState<GameTitle>(() => {
+    if (currentUser?.last_state?.last_topup_game) return currentUser.last_state.last_topup_game;
+    try {
+      const saved = localStorage.getItem(TOPUP_GAME_KEY);
+      return saved === 'PUBG Mobile' ? 'PUBG Mobile' : 'Free Fire';
+    } catch {
+      return 'Free Fire';
+    }
+  });
+  const [playerUid, setPlayerUid] = useState<string>(() => {
+    try {
+      return localStorage.getItem(TOPUP_UID_KEY) || currentUser?.game_uid || '';
+    } catch {
+      return currentUser?.game_uid || '';
+    }
+  });
   const [selectedItem, setSelectedItem] = useState<TopUpItem | null>(null);
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
 
-  // Sync UID when user changes
+  // Sync saved game & UID when user switches/resumes account
   React.useEffect(() => {
-    if (currentUser?.game_uid) {
-      setPlayerUid(currentUser.game_uid);
+    if (currentUser?.last_state?.last_topup_game) {
+      setSelectedGame(currentUser.last_state.last_topup_game);
     }
-  }, [currentUser]);
+    try {
+      const savedUid = localStorage.getItem(TOPUP_UID_KEY);
+      if (savedUid) {
+        setPlayerUid(savedUid);
+      } else if (currentUser?.game_uid) {
+        setPlayerUid(currentUser.game_uid);
+      }
+    } catch {
+      if (currentUser?.game_uid) setPlayerUid(currentUser.game_uid);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id]);
+
+  // Persist selected top-up game
+  React.useEffect(() => {
+    saveUserProgress({ last_topup_game: selectedGame });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedGame]);
+
+  // Persist UID draft locally per account
+  React.useEffect(() => {
+    try {
+      localStorage.setItem(TOPUP_UID_KEY, playerUid);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [playerUid, TOPUP_UID_KEY]);
 
   const filteredItems = INITIAL_TOPUP_ITEMS.filter(item => item.game === selectedGame);
   const userOrders = myTopUpOrders;

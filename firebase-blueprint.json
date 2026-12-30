@@ -5,6 +5,7 @@
       "fields": {
         "id": { "type": "string", "description": "Unique user ID matching auth.uid" },
         "email": { "type": "string", "description": "User Google or account email" },
+        "email_normalized": { "type": "string", "description": "Canonical Gmail/email used to enforce one account per Gmail" },
         "full_name": { "type": "string", "description": "Full display or gamer name" },
         "phone": { "type": "string", "description": "User contact phone number" },
         "game_uid": { "type": "string", "description": "Free Fire / PUBG Mobile game UID" },
@@ -12,7 +13,17 @@
         "role": { "type": "string", "description": "Role: user or admin" },
         "avatar_url": { "type": "string", "description": "Profile picture URL" },
         "is_banned": { "type": "boolean", "description": "Account suspension status" },
+        "last_state": { "type": "object", "description": "Saved tab, game filter, top-up game, scroll position, and last visit timestamp" },
         "created_at": { "type": "string", "description": "ISO timestamp of creation" }
+      }
+    },
+    "EmailClaim": {
+      "collection": "email_claims",
+      "fields": {
+        "email_normalized": { "type": "string", "description": "Canonical email string" },
+        "user_id": { "type": "string", "description": "Single owner user ID bound to this email" },
+        "auth_provider": { "type": "string", "description": "google or email" },
+        "created_at": { "type": "string", "description": "ISO timestamp when email claim was created" }
       }
     },
     "Tournament": {

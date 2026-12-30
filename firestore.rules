@@ -59,5 +59,31 @@ service cloud.firestore {
       allow read, create, update: if true;
       allow delete: if isAdmin();
     }
+
+    // Email Claims: Enforces strictly ONE web account per canonical Gmail/email
+    match /email_claims/{emailKey} {
+      function isValidClaimKey(id) {
+        return id is string && id.size() <= 128 && id.matches('^em_[a-f0-9]+$');
+      }
+
+      function isValidClaimData(data) {
+        return data.keys().hasAll(['email_normalized', 'user_id', 'auth_provider', 'created_at'])
+          && data.keys().hasOnly(['email_normalized', 'user_id', 'auth_provider', 'created_at'])
+          && data.email_normalized is string && data.email_normalized.size() > 3 && data.email_normalized.size() <= 254
+          && data.user_id is string && data.user_id.size() > 0 && data.user_id.size() <= 128
+          && data.auth_provider in ['google', 'email']
+          && data.created_at is string && data.created_at.size() <= 64;
+      }
+
+      allow get: if isValidClaimKey(emailKey);
+      allow list: if isAdmin();
+      allow create: if isValidClaimKey(emailKey) && isValidClaimData(request.resource.data);
+      // Immutable binding: prevent overwriting an existing email claim with a different user_id
+      allow update: if isValidClaimKey(emailKey)
+        && isValidClaimData(request.resource.data)
+        && request.resource.data.user_id == resource.data.user_id
+        && request.resource.data.email_normalized == resource.data.email_normalized;
+      allow delete: if isAdmin();
+    }
   }
 }

@@ -10,16 +10,16 @@ import { SecretAdminPanel } from './components/SecretAdminPanel';
 import { Toast } from './components/Toast';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { VideoStudio } from './components/VideoStudio';
-import { GameTitle } from './types';
+import { GameTitle, AppTab } from './types';
 import { Trophy, ShieldCheck, Flame, Crosshair, HelpCircle, CheckCircle2 } from 'lucide-react';
 
-type AppTab = 'tournaments' | 'topup' | 'cashier' | 'mymatches' | 'rules' | 'videostudio';
 const VALID_TABS: AppTab[] = ['tournaments', 'topup', 'cashier', 'mymatches', 'rules', 'videostudio'];
 const UI_TAB_KEY = 'netflix_tournament_ui_tab';
 const UI_FILTER_KEY = 'netflix_tournament_ui_filter';
+const UI_SCROLL_KEY = 'netflix_tournament_ui_scroll';
 
 function TournamentPlatform() {
-  const { tournaments, currentUser } = useTournaments();
+  const { tournaments, currentUser, saveUserProgress, showToast } = useTournaments();
   const [activeTab, setActiveTab] = useState<AppTab>(() => {
     try {
       const saved = localStorage.getItem(UI_TAB_KEY) as AppTab | null;
@@ -39,21 +39,94 @@ function TournamentPlatform() {
     }
   });
 
-  React.useEffect(() => {
-    try {
-      localStorage.setItem(UI_TAB_KEY, activeTab);
-    } catch {
-      // Ignore storage errors
-    }
-  }, [activeTab]);
+  const restoredUserIdRef = React.useRef<string | null>(null);
+  const initialLocalScrollRestoredRef = React.useRef(false);
 
+  // Restore scroll position on initial page load (guests & returning users)
   React.useEffect(() => {
+    if (initialLocalScrollRestoredRef.current) return;
+    initialLocalScrollRestoredRef.current = true;
     try {
-      localStorage.setItem(UI_FILTER_KEY, gameFilter);
+      const savedY = Number(localStorage.getItem(UI_SCROLL_KEY) || 0);
+      if (Number.isFinite(savedY) && savedY > 100) {
+        requestAnimationFrame(() => {
+          setTimeout(() => {
+            window.scrollTo({ top: savedY, behavior: 'auto' });
+          }, 120);
+        });
+      }
     } catch {
       // Ignore storage errors
     }
-  }, [gameFilter]);
+  }, []);
+
+  // Restore saved cloud progress (tab, game filter, scrollY) when user logs in / resumes on any device
+  React.useEffect(() => {
+    if (!currentUser) {
+      restoredUserIdRef.current = null;
+      return;
+    }
+    if (restoredUserIdRef.current === currentUser.id) return;
+    const saved = currentUser.last_state;
+    if (!saved) {
+      restoredUserIdRef.current = currentUser.id;
+      return;
+    }
+    restoredUserIdRef.current = currentUser.id;
+
+    if (saved.last_tab && VALID_TABS.includes(saved.last_tab)) {
+      setActiveTab(saved.last_tab);
+    }
+    if (
+      saved.last_game_filter === 'ALL' ||
+      saved.last_game_filter === 'Free Fire' ||
+      saved.last_game_filter === 'PUBG Mobile'
+    ) {
+      setGameFilter(saved.last_game_filter);
+    }
+    if (typeof saved.last_scroll_y === 'number' && saved.last_scroll_y > 80) {
+      setTimeout(() => {
+        window.scrollTo({ top: saved.last_scroll_y, behavior: 'auto' });
+      }, 180);
+    }
+    if (saved.last_tab && saved.last_tab !== 'tournaments') {
+      showToast('Resumed right where you left off!');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id, currentUser?.last_state]);
+
+  // Save activeTab & gameFilter immediately to local cache and debounced to Firestore
+  React.useEffect(() => {
+    saveUserProgress({ last_tab: activeTab, last_game_filter: gameFilter });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, gameFilter]);
+
+  // Save scroll position (debounced >= 1.5s) and flush immediately on page leave
+  React.useEffect(() => {
+    let scrollTimer: ReturnType<typeof setTimeout> | null = null;
+    const onScroll = () => {
+      if (scrollTimer) clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => {
+        saveUserProgress({ last_scroll_y: window.scrollY });
+        scrollTimer = null;
+      }, 1500);
+    };
+    const onLeave = () => {
+      if (scrollTimer) {
+        clearTimeout(scrollTimer);
+        scrollTimer = null;
+      }
+      saveUserProgress({ last_scroll_y: window.scrollY }, { immediate: true });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('pagehide', onLeave);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('pagehide', onLeave);
+      if (scrollTimer) clearTimeout(scrollTimer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Modals State
   const [isAuthOpen, setIsAuthOpen] = useState(false);

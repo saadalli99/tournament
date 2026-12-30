@@ -38,18 +38,18 @@ export const CashierModal: React.FC<CashierModalProps> = ({
     showToast
   } = useTournaments();
 
-  const CASHIER_DRAFT_KEY = 'netflix_tournament_cashier_draft';
+  const CASHIER_DRAFT_KEY = `netflix_tournament_cashier_draft_${currentUser?.id || 'guest'}`;
 
-  const loadDraft = () => {
+  const loadDraft = (key: string) => {
     try {
-      const raw = localStorage.getItem(CASHIER_DRAFT_KEY);
+      const raw = localStorage.getItem(key);
       return raw ? JSON.parse(raw) : {};
     } catch {
       return {};
     }
   };
 
-  const initialDraft = React.useMemo(() => loadDraft(), []);
+  const initialDraft = React.useMemo(() => loadDraft(CASHIER_DRAFT_KEY), [CASHIER_DRAFT_KEY]);
 
   const [activeTab, setActiveTab] = useState<'deposit' | 'withdraw'>(defaultTab);
 
@@ -66,6 +66,19 @@ export const CashierModal: React.FC<CashierModalProps> = ({
   const [accountTitle, setAccountTitle] = useState<string>(initialDraft.accountTitle || currentUser?.full_name || '');
   const [accountNumber, setAccountNumber] = useState<string>(initialDraft.accountNumber || currentUser?.phone || '');
   const [withdrawAmount, setWithdrawAmount] = useState<string>(initialDraft.withdrawAmount || '');
+
+  // Reload per-user draft when user logs in / switches
+  React.useEffect(() => {
+    const draft = loadDraft(CASHIER_DRAFT_KEY);
+    setDepositGateway(draft.depositGateway || 'Easypaisa');
+    setDepositAmount(draft.depositAmount || '');
+    setTrxId(draft.trxId || '');
+    setWithdrawGateway(draft.withdrawGateway || 'Easypaisa');
+    setAccountTitle(draft.accountTitle || currentUser?.full_name || '');
+    setAccountNumber(draft.accountNumber || currentUser?.phone || '');
+    setWithdrawAmount(draft.withdrawAmount || '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [CASHIER_DRAFT_KEY]);
 
   // Persist cashier draft fields so users start from where they left off
   React.useEffect(() => {
@@ -85,7 +98,7 @@ export const CashierModal: React.FC<CashierModalProps> = ({
     } catch {
       // Ignore storage quota errors
     }
-  }, [depositGateway, depositAmount, trxId, withdrawGateway, accountTitle, accountNumber, withdrawAmount]);
+  }, [CASHIER_DRAFT_KEY, depositGateway, depositAmount, trxId, withdrawGateway, accountTitle, accountNumber, withdrawAmount]);
 
   // Sync defaults when currentUser changes
   React.useEffect(() => {
@@ -93,6 +106,7 @@ export const CashierModal: React.FC<CashierModalProps> = ({
       if (!accountTitle) setAccountTitle(currentUser.full_name);
       if (!accountNumber) setAccountNumber(currentUser.phone);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser]);
 
   React.useEffect(() => {
