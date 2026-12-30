@@ -161,6 +161,13 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({ initialPrompt = '' }) 
         })
       });
 
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error(
+          'Live AI video generation requires the Node.js backend server. On static hosting (like GitHub Pages), you can still browse and play the featured trailers.'
+        );
+      }
+
       const data = await res.json();
 
       if (!res.ok) {

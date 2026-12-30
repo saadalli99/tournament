@@ -18,9 +18,7 @@ async function startServer() {
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
-  // Initialize Gemini AI Client on server
   const apiKey = process.env.GEMINI_API_KEY;
-  const ai = new GoogleGenAI({ apiKey });
 
   // Health check endpoint
   app.get('/api/video-status', (req, res) => {
@@ -28,7 +26,7 @@ async function startServer() {
       configured: Boolean(apiKey),
       model: 'gemini-omni-1.2-flash',
       aspectRatios: ['16:9', '9:16'],
-      status: 'ready'
+      status: apiKey ? 'ready' : 'missing_api_key'
     });
   });
 
@@ -36,6 +34,13 @@ async function startServer() {
   // Generates video from text using gemini-omni-1.2-flash via Interactions API
   app.post('/api/generate-video', async (req, res) => {
     try {
+      if (!apiKey) {
+        return res.status(503).json({
+          error: 'GEMINI_API_KEY is not configured on the server. Sample trailers remain available in the studio.'
+        });
+      }
+
+      const ai = new GoogleGenAI({ apiKey });
       const { prompt, aspectRatio = '16:9', duration = '10s' } = req.body;
 
       if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {

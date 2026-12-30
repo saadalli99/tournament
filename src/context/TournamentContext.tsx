@@ -22,7 +22,6 @@ import {
   doc,
   getDoc,
   setDoc,
-  updateDoc,
   collection,
   query,
   where,
@@ -876,6 +875,9 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
     if (!currentUser) {
       return { success: false, message: 'You must be logged in to make a deposit.' };
     }
+    if (currentUser.is_banned) {
+      return { success: false, message: 'This account is suspended. Deposits are disabled.' };
+    }
     if (amount <= 0) {
       return { success: false, message: 'Please enter a valid deposit amount greater than 0.' };
     }
@@ -915,6 +917,9 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
   const submitWithdrawal = async (accountTitle: string, accountNumber: string, method: PaymentGateway, amount: number) => {
     if (!currentUser) {
       return { success: false, message: 'You must be logged in to request a withdrawal.' };
+    }
+    if (currentUser.is_banned) {
+      return { success: false, message: 'This account is suspended. Withdrawals are disabled.' };
     }
     if (amount <= 0) {
       return { success: false, message: 'Please enter a valid amount to withdraw.' };
@@ -968,6 +973,9 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
   const joinTournament = async (tournamentId: string) => {
     if (!currentUser) {
       return { success: false, message: 'Please login or register to join tournaments.' };
+    }
+    if (currentUser.is_banned) {
+      return { success: false, message: 'This account is suspended. You cannot join tournaments.' };
     }
 
     const match = tournaments.find(t => t.id === tournamentId);
@@ -1024,8 +1032,8 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
 
     if (isFirebaseConfigured) {
       try {
-        await setDoc(doc(db, 'users', currentUser.id), { wallet_balance: updatedBalance }, { merge: true });
-        await updateDoc(doc(db, 'tournaments', tournamentId), { registered_players: updatedPlayers });
+        await setDoc(doc(db, 'users', currentUser.id), { id: currentUser.id, wallet_balance: updatedBalance }, { merge: true });
+        await setDoc(doc(db, 'tournaments', tournamentId), { ...match, registered_players: updatedPlayers }, { merge: true });
         await setDoc(doc(db, 'registrations', newReg.id), newReg);
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `tournaments/${tournamentId}`);
@@ -1043,6 +1051,9 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
   const buyTopUp = async (item: TopUpItem, gameUid: string) => {
     if (!currentUser) {
       return { success: false, message: 'Please login to purchase game top-ups.' };
+    }
+    if (currentUser.is_banned) {
+      return { success: false, message: 'This account is suspended. Top-up purchases are locked.' };
     }
 
     if (currentUser.wallet_balance < item.price_rs) {
@@ -1142,10 +1153,10 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
       try {
         const userRef = doc(db, 'users', dep.user_id);
         const userSnap = await getDoc(userRef);
-        if (userSnap.exists()) {
-          const currentBal = (userSnap.data() as UserProfile).wallet_balance || 0;
-          await updateDoc(userRef, { wallet_balance: currentBal + dep.amount });
-        }
+        const currentBal = userSnap.exists()
+          ? Number((userSnap.data() as UserProfile).wallet_balance ?? 0)
+          : Number(targetUser?.wallet_balance ?? 0);
+        await setDoc(userRef, { id: dep.user_id, wallet_balance: currentBal + dep.amount }, { merge: true });
         await setDoc(
           doc(db, 'deposits', depositId),
           {
@@ -1251,10 +1262,10 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
       try {
         const userRef = doc(db, 'users', wth.user_id);
         const userSnap = await getDoc(userRef);
-        if (userSnap.exists()) {
-          const currentBal = (userSnap.data() as UserProfile).wallet_balance || 0;
-          await updateDoc(userRef, { wallet_balance: currentBal + wth.amount });
-        }
+        const currentBal = userSnap.exists()
+          ? Number((userSnap.data() as UserProfile).wallet_balance ?? 0)
+          : Number(refundUser?.wallet_balance ?? 0);
+        await setDoc(userRef, { id: wth.user_id, wallet_balance: currentBal + wth.amount }, { merge: true });
         await setDoc(
           doc(db, 'withdrawals', withdrawalId),
           {
@@ -1345,7 +1356,7 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
     };
     if (isFirebaseConfigured) {
       try {
-        await updateDoc(doc(db, 'tournaments', tournamentId), roomPatch);
+        await setDoc(doc(db, 'tournaments', tournamentId), { id: tournamentId, ...roomPatch }, { merge: true });
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `tournaments/${tournamentId}`);
       }
@@ -1375,8 +1386,8 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
             const userRef = doc(db, 'users', playerId);
             const snap = await getDoc(userRef);
             if (snap.exists()) {
-              const bal = (snap.data() as UserProfile).wallet_balance || 0;
-              await updateDoc(userRef, { wallet_balance: bal + target.entry_fee });
+              const bal = Number((snap.data() as UserProfile).wallet_balance ?? 0);
+              await setDoc(userRef, { id: playerId, wallet_balance: bal + target.entry_fee }, { merge: true });
             }
           } catch {
             // Ignore
@@ -1415,8 +1426,8 @@ export const TournamentProvider: React.FC<{ children: ReactNode }> = ({ children
           const userRef = doc(db, 'users', order.user_id);
           const snap = await getDoc(userRef);
           if (snap.exists()) {
-            const bal = (snap.data() as UserProfile).wallet_balance || 0;
-            await updateDoc(userRef, { wallet_balance: bal + order.amount_cost });
+            const bal = Number((snap.data() as UserProfile).wallet_balance ?? 0);
+            await setDoc(userRef, { id: order.user_id, wallet_balance: bal + order.amount_cost }, { merge: true });
           }
         } catch {
           // Ignore

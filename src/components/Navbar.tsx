@@ -17,7 +17,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const { currentUser, openAdminModal } = useTournaments();
   const [clickCount, setClickCount] = useState(0);
-  const clickTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Secret Trigger 1: Global keyboard shortcut (Ctrl + Shift + A)
   useEffect(() => {
@@ -72,7 +72,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header className="sticky top-0 z-40 w-full bg-[#141414]/95 backdrop-blur-md border-b border-[#262626]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between gap-8 h-16">
+        <div className="flex items-center justify-between gap-4 lg:gap-6 h-16">
           {/* Zone 1: Single Brand Wordmark (with triple-click secret trigger) */}
           <div className="flex items-center gap-2 shrink-0">
             <button
@@ -81,10 +81,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="text-left focus:outline-none transition-transform active:scale-95 select-none"
             >
               <div className="flex items-center gap-1.5">
-                <span className="text-xl sm:text-2xl font-black tracking-tighter text-[#E50914] uppercase font-['Outfit']">
+                <span className="text-lg sm:text-2xl font-black tracking-tighter text-[#E50914] uppercase font-['Outfit']">
                   NETFLIX
                 </span>
-                <span className="text-xl sm:text-2xl font-bold tracking-tight text-white uppercase font-['Outfit']">
+                <span className="text-lg sm:text-2xl font-bold tracking-tight text-white uppercase font-['Outfit']">
                   TOURNAMENT
                 </span>
               </div>
@@ -92,7 +92,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Zone 2: Navigation Links (Clean, Single-line, No Pills) */}
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#A3A3A3]">
+          <nav className="hidden md:flex items-center gap-4 lg:gap-6 text-xs lg:text-sm font-medium text-[#A3A3A3] overflow-x-auto">
             <button
               onClick={() => setActiveTab('tournaments')}
               className={`whitespace-nowrap transition-colors hover:text-white ${
@@ -154,7 +154,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <Wallet className="w-3.5 h-3.5 text-[#E50914] mr-2 shrink-0" />
                   <span className="text-[#888888] mr-1.5 hidden sm:inline">Balance:</span>
                   <span className="font-mono tabular-nums font-bold text-white text-sm">
-                    RS {currentUser.wallet_balance.toLocaleString()}
+                    RS {(currentUser.wallet_balance ?? 0).toLocaleString()}
                   </span>
                   <button
                     onClick={() => openCashierModal('deposit')}
@@ -171,9 +171,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                   className="flex items-center gap-2 bg-[#222222] hover:bg-[#2c2c2c] text-white px-3 py-1.5 rounded-md border border-[#333333] transition-colors text-xs font-medium"
                 >
                   <div className="w-5 h-5 rounded bg-[#E50914] flex items-center justify-center text-white font-bold text-[10px]">
-                    {currentUser.full_name.charAt(0).toUpperCase()}
+                    {(currentUser.full_name || 'G').charAt(0).toUpperCase()}
                   </div>
-                  <span className="hidden sm:inline max-w-[100px] truncate">{currentUser.full_name}</span>
+                  <span className="hidden sm:inline max-w-[100px] truncate">{currentUser.full_name || 'Player'}</span>
                 </button>
               </div>
             ) : (
@@ -189,30 +189,42 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {/* Mobile Navigation Row */}
-        <div className="flex md:hidden items-center justify-around py-2 border-t border-[#262626] text-xs font-medium text-[#888888]">
+        <div className="flex md:hidden items-center justify-between gap-3 py-2 border-t border-[#262626] text-xs font-medium text-[#888888] overflow-x-auto">
           <button
             onClick={() => setActiveTab('tournaments')}
-            className={`py-1 ${activeTab === 'tournaments' ? 'text-white font-bold border-b border-[#E50914]' : ''}`}
+            className={`py-1 whitespace-nowrap ${activeTab === 'tournaments' ? 'text-white font-bold border-b border-[#E50914]' : ''}`}
           >
             Matches
           </button>
           <button
             onClick={() => setActiveTab('topup')}
-            className={`py-1 ${activeTab === 'topup' ? 'text-white font-bold border-b border-[#E50914]' : ''}`}
+            className={`py-1 whitespace-nowrap ${activeTab === 'topup' ? 'text-white font-bold border-b border-[#E50914]' : ''}`}
           >
             Top-Up
           </button>
           <button
             onClick={() => setActiveTab('cashier')}
-            className={`py-1 ${activeTab === 'cashier' ? 'text-white font-bold border-b border-[#E50914]' : ''}`}
+            className={`py-1 whitespace-nowrap ${activeTab === 'cashier' ? 'text-white font-bold border-b border-[#E50914]' : ''}`}
           >
             Cashier
           </button>
           <button
             onClick={() => setActiveTab('mymatches')}
-            className={`py-1 ${activeTab === 'mymatches' ? 'text-white font-bold border-b border-[#E50914]' : ''}`}
+            className={`py-1 whitespace-nowrap ${activeTab === 'mymatches' ? 'text-white font-bold border-b border-[#E50914]' : ''}`}
           >
             My Rooms
+          </button>
+          <button
+            onClick={() => setActiveTab('videostudio')}
+            className={`py-1 whitespace-nowrap ${activeTab === 'videostudio' ? 'text-white font-bold border-b border-[#E50914]' : ''}`}
+          >
+            Studio
+          </button>
+          <button
+            onClick={() => setActiveTab('rules')}
+            className={`py-1 whitespace-nowrap ${activeTab === 'rules' ? 'text-white font-bold border-b border-[#E50914]' : ''}`}
+          >
+            Rules
           </button>
         </div>
       </div>
